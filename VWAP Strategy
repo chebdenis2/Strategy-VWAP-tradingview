@@ -1,34 +1,79 @@
 //@version=6
 strategy("VCS 2 with VWAP Levels (Single Entry/Exit)", overlay=true)
 
-// Настройки
+// ==================== НАСТРОЙКИ VWAP ====================
 hideonDWM = input(false, title="Hide VWAP on 1D or Above", group="VWAP Settings")
 anchor = input.string(defval="Week", title="Anchor Period", options=["Session", "Week", "Month", "Quarter", "Year", "Decade", "Century", "Earnings", "Dividends", "Splits"], group="VWAP Settings")
 src = input(hlc3, title="Source", group="VWAP Settings")
 offset = input.int(0, title="Offset", group="VWAP Settings", minval=0)
 
-long_level_1_pct = input.float(4.0, title="Уровень 1 Long (%)", step=0.1)
-long_level_2_pct = input.float(8.0, title="Уровень 2 Long (%)", step=0.1)
-long_level_3_pct = input.float(8.0, title="Уровень 3 Long (%)", step=0.1)
-long_level_4_pct = input.float(8.0, title="Уровень 4 Long (%)", step=0.1)
-short_level_1_pct = input.float(4.0, title="Уровень 1 Short (%)", step=0.1)
-short_level_2_pct = input.float(8.0, title="Уровень 2 Short (%)", step=0.1)
-short_level_3_pct = input.float(8.0, title="Уровень 3 Short (%)", step=0.1)
-short_level_4_pct = input.float(8.0, title="Уровень 4 Short (%)", step=0.1)
-long_stop_loss_pct = input.float(12.0, title="Стоп-лосс Long (%)", step=0.1)
-short_stop_loss_pct = input.float(12.0, title="Стоп-лосс Short (%)", step=0.1)
-trade_direction = input.string("Long", title="Направление сделки", options=["Long", "Short", "Both"])
-start_year = input.int(2025, title="Год начала")
-start_month = input.int(1, title="Месяц начала", minval=1, maxval=12)
-end_year = input.int(2025, title="Год окончания")
-end_month = input.int(12, title="Месяц окончания", minval=1, maxval=12)
+// ==================== НАСТРОЙКИ УРОВНЕЙ ====================
+long_level_1_pct = input.float(4.0, title="Уровень 1 Long (%)", step=0.1, group="Уровни Long")
+long_level_2_pct = input.float(8.0, title="Уровень 2 Long (%)", step=0.1, group="Уровни Long")
+long_level_3_pct = input.float(8.0, title="Уровень 3 Long (%)", step=0.1, group="Уровни Long")
+long_level_4_pct = input.float(8.0, title="Уровень 4 Long (%)", step=0.1, group="Уровни Long")
+long_stop_loss_pct = input.float(12.0, title="Стоп-лосс Long (%)", step=0.1, group="Уровни Long")
+
+short_level_1_pct = input.float(4.0, title="Уровень 1 Short (%)", step=0.1, group="Уровни Short")
+short_level_2_pct = input.float(8.0, title="Уровень 2 Short (%)", step=0.1, group="Уровни Short")
+short_level_3_pct = input.float(8.0, title="Уровень 3 Short (%)", step=0.1, group="Уровни Short")
+short_level_4_pct = input.float(8.0, title="Уровень 4 Short (%)", step=0.1, group="Уровни Short")
+short_stop_loss_pct = input.float(12.0, title="Стоп-лосс Short (%)", step=0.1, group="Уровни Short")
+
+// ==================== НАСТРОЙКИ НАПРАВЛЕНИЯ ====================
+trade_direction = input.string("Long", title="Направление сделки", options=["Long", "Short", "Both"], group="Направление торговли")
+both_start_direction = input.string("Short", title="Both: Начальное направление", options=["Long", "Short"], group="Направление торговли", tooltip="В режиме Both: с какого направления начинать торговлю")
+
+// ==================== НАСТРОЙКИ ТОРГОВЫХ СЕССИЙ ====================
+use_asia_session = input.bool(true, title="Азия (00:00-09:00 UTC)", group="Торговые сессии")
+use_europe_session = input.bool(true, title="Европа (07:00-16:00 UTC)", group="Торговые сессии")
+use_america_session = input.bool(true, title="Америка (13:00-22:00 UTC)", group="Торговые сессии")
+
+// Настройка времени сессий (UTC)
+asia_start_hour = input.int(0, title="Азия: начало (час UTC)", minval=0, maxval=23, group="Время сессий (UTC)")
+asia_end_hour = input.int(9, title="Азия: конец (час UTC)", minval=0, maxval=23, group="Время сессий (UTC)")
+europe_start_hour = input.int(7, title="Европа: начало (час UTC)", minval=0, maxval=23, group="Время сессий (UTC)")
+europe_end_hour = input.int(16, title="Европа: конец (час UTC)", minval=0, maxval=23, group="Время сессий (UTC)")
+america_start_hour = input.int(13, title="Америка: начало (час UTC)", minval=0, maxval=23, group="Время сессий (UTC)")
+america_end_hour = input.int(22, title="Америка: конец (час UTC)", minval=0, maxval=23, group="Время сессий (UTC)")
+
+// ==================== ПРИНУДИТЕЛЬНОЕ ЗАКРЫТИЕ ====================
+force_close_end_period = input.bool(false, title="Закрывать позиции в конце периода VWAP", group="Принудительное закрытие")
+force_close_end_session = input.bool(false, title="Закрывать позиции в конце торговой сессии", group="Принудительное закрытие")
+
+// ==================== ПЕРИОД ТЕСТИРОВАНИЯ ====================
+start_year = input.int(2025, title="Год начала", group="Период тестирования")
+start_month = input.int(1, title="Месяц начала", minval=1, maxval=12, group="Период тестирования")
+end_year = input.int(2025, title="Год окончания", group="Период тестирования")
+end_month = input.int(12, title="Месяц окончания", minval=1, maxval=12, group="Период тестирования")
 
 // Даты
 start_date = timestamp(start_year, start_month, 1, 0, 0)
 end_date = timestamp(end_year, end_month, 31, 23, 59)
 in_date_range = (time >= start_date) and (time <= end_date)
 
-// VWAP из оригинального индикатора
+// ==================== ОПРЕДЕЛЕНИЕ ТОРГОВЫХ СЕССИЙ ====================
+// Получаем текущий час в UTC
+utc_hour = hour(time, "UTC")
+
+// Проверка активности сессий
+is_asia_active = use_asia_session and (utc_hour >= asia_start_hour and utc_hour < asia_end_hour)
+is_europe_active = use_europe_session and (utc_hour >= europe_start_hour and utc_hour < europe_end_hour)
+is_america_active = use_america_session and (utc_hour >= america_start_hour and utc_hour < america_end_hour)
+
+// Можно ли открывать сделки (хотя бы одна сессия активна)
+can_open_trades = is_asia_active or is_europe_active or is_america_active
+
+// Определение конца сессий
+prev_utc_hour = hour(time[1], "UTC")
+is_asia_ending = use_asia_session and (prev_utc_hour == asia_end_hour - 1 and utc_hour == asia_end_hour)
+is_europe_ending = use_europe_session and (prev_utc_hour == europe_end_hour - 1 and utc_hour == europe_end_hour)
+is_america_ending = use_america_session and (prev_utc_hour == america_end_hour - 1 and utc_hour == america_end_hour)
+
+// Проверка на последний бар любой активной сессии
+is_any_session_ending = is_asia_ending or is_europe_ending or is_america_ending
+
+// ==================== VWAP РАСЧЕТ ====================
 cumVolume = ta.cum(volume)
 if barstate.islast and cumVolume == 0
     runtime.error("No volume is provided by the data vendor.")
@@ -74,21 +119,21 @@ if not (hideonDWM and timeframe.isdwm)
     upperBandValue3 := _vwap + bandBasis * 3.0
     lowerBandValue3 := _vwap - bandBasis * 3.0
 
-// Уровни на основе VWAP
+// ==================== УРОВНИ НА ОСНОВЕ VWAP ====================
 long_level_1 = vwap_value * (1 - long_level_1_pct / 100)
-long_level_2 = vwap_value * (1 - long_level_2_pct / 100)
-long_level_3 = vwap_value * (1 - long_level_3_pct / 100)
-long_level_4 = vwap_value * (1 - long_level_4_pct / 100)
+long_level_2 = vwap_value * (1 - (long_level_1_pct + long_level_2_pct) / 100)
+long_level_3 = vwap_value * (1 - (long_level_1_pct + long_level_2_pct + long_level_3_pct) / 100)
+long_level_4 = vwap_value * (1 - (long_level_1_pct + long_level_2_pct + long_level_3_pct + long_level_4_pct) / 100)
 short_level_1 = vwap_value * (1 + short_level_1_pct / 100)
-short_level_2 = vwap_value * (1 + short_level_2_pct / 100)
-short_level_3 = vwap_value * (1 + short_level_3_pct / 100)
-short_level_4 = vwap_value * (1 + short_level_4_pct / 100)
+short_level_2 = vwap_value * (1 + (short_level_1_pct + short_level_2_pct) / 100)
+short_level_3 = vwap_value * (1 + (short_level_1_pct + short_level_2_pct + short_level_3_pct) / 100)
+short_level_4 = vwap_value * (1 + (short_level_1_pct + short_level_2_pct + short_level_3_pct + short_level_4_pct) / 100)
 
 // Уровни стоп-лосса
-long_stop_loss = vwap_value * (1 - long_stop_loss_pct / 100)
-short_stop_loss = vwap_value * (1 + short_stop_loss_pct / 100)
+long_stop_loss = vwap_value * (1 - (long_level_1_pct + long_level_2_pct + long_level_3_pct + long_level_4_pct + long_stop_loss_pct) / 100)
+short_stop_loss = vwap_value * (1 + (short_level_1_pct + short_level_2_pct + short_level_3_pct + short_level_4_pct + short_stop_loss_pct) / 100)
 
-// Переменные состояния
+// ==================== ПЕРЕМЕННЫЕ СОСТОЯНИЯ ====================
 var bool long_level_1_entered = false
 var bool long_level_2_entered = false
 var bool long_level_3_entered = false
@@ -100,9 +145,66 @@ var bool short_level_4_entered = false
 var bool long_trading_paused = false
 var bool short_trading_paused = false
 
-// Логика Long
-if (in_date_range and trade_direction != "Short")
-    if (not long_trading_paused)
+// Для режима Both: текущее направление торговли (true = Long, false = Short)
+var bool both_current_is_long = both_start_direction == "Long"
+
+// Сброс состояния в начале нового периода
+if isNewPeriod
+    long_level_1_entered := false
+    long_level_2_entered := false
+    long_level_3_entered := false
+    long_level_4_entered := false
+    short_level_1_entered := false
+    short_level_2_entered := false
+    short_level_3_entered := false
+    short_level_4_entered := false
+    long_trading_paused := false
+    short_trading_paused := false
+    both_current_is_long := both_start_direction == "Long"
+
+// ==================== ФУНКЦИИ ЗАКРЫТИЯ ПОЗИЦИЙ ====================
+close_all_long_positions() =>
+    if long_level_1_entered
+        strategy.close("Buy Level 1")
+    if long_level_2_entered
+        strategy.close("Buy Level 2")
+    if long_level_3_entered
+        strategy.close("Buy Level 3")
+    if long_level_4_entered
+        strategy.close("Buy Level 4")
+    true
+
+close_all_short_positions() =>
+    if short_level_1_entered
+        strategy.close("Sell Level 1")
+    if short_level_2_entered
+        strategy.close("Sell Level 2")
+    if short_level_3_entered
+        strategy.close("Sell Level 3")
+    if short_level_4_entered
+        strategy.close("Sell Level 4")
+    true
+
+// ==================== ОПРЕДЕЛЕНИЕ МОЖНО ЛИ ТОРГОВАТЬ ====================
+// Для режима Long или Short - стандартная логика
+// Для режима Both - циклическая логика после стоп-лосса
+can_trade_long = false
+can_trade_short = false
+
+if trade_direction == "Long"
+    can_trade_long := true
+    can_trade_short := false
+else if trade_direction == "Short"
+    can_trade_long := false
+    can_trade_short := true
+else  // Both
+    can_trade_long := both_current_is_long
+    can_trade_short := not both_current_is_long
+
+// ==================== ЛОГИКА LONG ====================
+if (in_date_range and can_trade_long)
+    // Открытие позиций (только во время активной сессии)
+    if (not long_trading_paused and can_open_trades)
         if (low <= long_level_1 and not long_level_1_entered)
             qty = math.max(1, math.min(1000000, math.floor(strategy.equity * 0.25 / close)))
             strategy.entry("Buy Level 1", strategy.long, qty=qty)
@@ -120,7 +222,7 @@ if (in_date_range and trade_direction != "Short")
             strategy.entry("Buy Level 4", strategy.long, qty=qty)
             long_level_4_entered := true
 
-    // Закрытие позиций по новым уровням
+    // Закрытие позиций по тейк-профиту (работает всегда, не зависит от сессии)
     if (long_level_1_entered and high >= short_level_4)
         strategy.close("Buy Level 1")
         long_level_1_entered := false
@@ -134,6 +236,7 @@ if (in_date_range and trade_direction != "Short")
         strategy.close("Buy Level 4")
         long_level_4_entered := false
 
+    // Стоп-лосс (работает всегда)
     if (low <= long_stop_loss and (long_level_1_entered or long_level_2_entered or long_level_3_entered or long_level_4_entered))
         if (long_level_1_entered)
             strategy.close("Buy Level 1")
@@ -147,14 +250,21 @@ if (in_date_range and trade_direction != "Short")
         if (long_level_4_entered)
             strategy.close("Buy Level 4")
             long_level_4_entered := false
-        long_trading_paused := true
+        
+        if trade_direction == "Both"
+            // В режиме Both после стоп-лосса переключаемся на Short
+            both_current_is_long := false
+        else
+            long_trading_paused := true
 
-    if (high >= short_level_1 and long_trading_paused)
+    // Снятие паузы (только для режимов Long и Both когда уже Long)
+    if (trade_direction != "Both" and high >= short_level_1 and long_trading_paused)
         long_trading_paused := false
 
-// Логика Short
-if (in_date_range and trade_direction != "Long")
-    if (not short_trading_paused)
+// ==================== ЛОГИКА SHORT ====================
+if (in_date_range and can_trade_short)
+    // Открытие позиций (только во время активной сессии)
+    if (not short_trading_paused and can_open_trades)
         if (high >= short_level_1 and not short_level_1_entered)
             qty = math.max(1, math.min(1000000, math.floor(strategy.equity * 0.25 / close)))
             strategy.entry("Sell Level 1", strategy.short, qty=qty)
@@ -172,7 +282,7 @@ if (in_date_range and trade_direction != "Long")
             strategy.entry("Sell Level 4", strategy.short, qty=qty)
             short_level_4_entered := true
 
-    // Закрытие позиций по новым уровням
+    // Закрытие позиций по тейк-профиту (работает всегда)
     if (short_level_1_entered and low <= long_level_4)
         strategy.close("Sell Level 1")
         short_level_1_entered := false
@@ -186,6 +296,7 @@ if (in_date_range and trade_direction != "Long")
         strategy.close("Sell Level 4")
         short_level_4_entered := false
 
+    // Стоп-лосс (работает всегда)
     if (high >= short_stop_loss and (short_level_1_entered or short_level_2_entered or short_level_3_entered or short_level_4_entered))
         if (short_level_1_entered)
             strategy.close("Sell Level 1")
@@ -199,12 +310,44 @@ if (in_date_range and trade_direction != "Long")
         if (short_level_4_entered)
             strategy.close("Sell Level 4")
             short_level_4_entered := false
-        short_trading_paused := true
+        
+        if trade_direction == "Both"
+            // В режиме Both после стоп-лосса переключаемся на Long
+            both_current_is_long := true
+        else
+            short_trading_paused := true
 
-    if (low <= long_level_1 and short_trading_paused)
+    // Снятие паузы (только для режимов Short)
+    if (trade_direction != "Both" and low <= long_level_1 and short_trading_paused)
         short_trading_paused := false
 
-// Визуализация
+// ==================== ПРИНУДИТЕЛЬНОЕ ЗАКРЫТИЕ ====================
+// Закрытие в конце периода VWAP
+if (force_close_end_period and isNewPeriod[1] == false and isNewPeriod == true)
+    // Это первый бар нового периода, закрываем все позиции предыдущего
+    strategy.close_all()
+    long_level_1_entered := false
+    long_level_2_entered := false
+    long_level_3_entered := false
+    long_level_4_entered := false
+    short_level_1_entered := false
+    short_level_2_entered := false
+    short_level_3_entered := false
+    short_level_4_entered := false
+
+// Закрытие в конце торговой сессии
+if (force_close_end_session and is_any_session_ending)
+    strategy.close_all()
+    long_level_1_entered := false
+    long_level_2_entered := false
+    long_level_3_entered := false
+    long_level_4_entered := false
+    short_level_1_entered := false
+    short_level_2_entered := false
+    short_level_3_entered := false
+    short_level_4_entered := false
+
+// ==================== ВИЗУАЛИЗАЦИЯ ====================
 plot(vwap_value, title="VWAP", color=color.blue, linewidth=2)
 plot(long_level_1, title="Уровень 1 Long", color=color.green, linewidth=1, style=plot.style_circles)
 plot(long_level_2, title="Уровень 2 Long", color=color.green, linewidth=1, style=plot.style_circles)
@@ -217,7 +360,14 @@ plot(short_level_4, title="Уровень 4 Short", color=color.red, linewidth=1
 plot(long_stop_loss, title="Стоп-лосс Long", color=color.orange, linewidth=1, style=plot.style_circles)
 plot(short_stop_loss, title="Стоп-лосс Short", color=color.orange, linewidth=1, style=plot.style_circles)
 
-// Отладка: выводим значения только для последнего бара
+// Визуализация активных сессий
+bgcolor(can_open_trades ? color.new(color.green, 95) : na, title="Активная сессия")
+
+// Индикатор текущего направления в режиме Both
+plotchar(trade_direction == "Both" and both_current_is_long, title="Both: Long активен", char="▲", location=location.bottom, color=color.green, size=size.tiny)
+plotchar(trade_direction == "Both" and not both_current_is_long, title="Both: Short активен", char="▼", location=location.top, color=color.red, size=size.tiny)
+
+// ==================== ОТЛАДКА ====================
 var float debug_vwap = na
 var float debug_long_level_1 = na
 var float debug_long_level_2 = na
@@ -231,8 +381,3 @@ plot(not na(debug_vwap) ? debug_vwap : na, title="VWAP (Last)", color=color.blue
 plot(not na(debug_long_level_1) ? debug_long_level_1 : na, title="L1 (Last)", color=color.green, style=plot.style_cross, linewidth=2)
 plot(not na(debug_long_level_2) ? debug_long_level_2 : na, title="L2 (Last)", color=color.green, style=plot.style_cross, linewidth=2)
 plot(not na(debug_long_stop_loss) ? debug_long_stop_loss : na, title="SL Long (Last)", color=color.orange, style=plot.style_cross, linewidth=2)
-
-Возьми этот код за базовый, но внеси следующие изменения:
-1. Режим Both работает так-допустим в начале периода идут сделки селл и потом произошел первый стоплосс по селл сделкам, значит робот после стоплосса ищет уже сделки лонг пока не поймает стоплосс, после него ище сделки селл и так циклично
-2. В настройки вевести три чекбокса с тремя сессиями Азия, Европа, Америка. Это нужно для того что бы выбрать время работы робота когда он может открывать сделки, подчеркиваю что это нужно для открытия. Закрытие либо стоп либо тейк
-3. В настройки вывести 2 чекбокса - 1 принудительное закрытие всех открытых позиций по окончанию периода, 2 - принудит закрытие в конце выбранной торговой сессии Америка, Европа или азия
