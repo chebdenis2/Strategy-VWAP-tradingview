@@ -1,5 +1,5 @@
 //@version=6
-strategy("VCS 2 with VWAP Levels (Single Entry/Exit)", overlay=true)
+strategy("VCS 2 with VWAP Levels (Enhanced)", overlay=true)
 
 // Настройки
 hideonDWM = input(false, title="Hide VWAP on 1D or Above", group="VWAP Settings")
@@ -23,10 +23,30 @@ start_month = input.int(1, title="Месяц начала", minval=1, maxval=12)
 end_year = input.int(2025, title="Год окончания")
 end_month = input.int(12, title="Месяц окончания", minval=1, maxval=12)
 
+// Новые настройки (Sessions)
+grp_sessions = "Торговые сессии (Открытие)"
+use_asia = input.bool(true, "Азия", group=grp_sessions)
+asia_sess = input.session("1800-0300", "Время Азии", group=grp_sessions)
+use_euro = input.bool(true, "Европа", group=grp_sessions)
+euro_sess = input.session("0300-1130", "Время Европы", group=grp_sessions)
+use_usa = input.bool(true, "Америка", group=grp_sessions)
+usa_sess = input.session("0930-1600", "Время Америки", group=grp_sessions)
+
+// Новые настройки (Force Close)
+grp_exit = "Принудительное закрытие"
+force_close_period = input.bool(false, "Закрыть в конце периода", group=grp_exit)
+force_close_session = input.bool(false, "Закрыть в конце сессии", group=grp_exit)
+
 // Даты
 start_date = timestamp(start_year, start_month, 1, 0, 0)
 end_date = timestamp(end_year, end_month, 31, 23, 59)
 in_date_range = (time >= start_date) and (time <= end_date)
+
+// Сессии
+in_asia = not na(time(timeframe.period, asia_sess))
+in_euro = not na(time(timeframe.period, euro_sess))
+in_usa = not na(time(timeframe.period, usa_sess))
+can_trade_session = (use_asia and in_asia) or (use_euro and in_euro) or (use_usa and in_usa)
 
 // VWAP из оригинального индикатора
 cumVolume = ta.cum(volume)
@@ -100,25 +120,52 @@ var bool short_level_4_entered = false
 var bool long_trading_paused = false
 var bool short_trading_paused = false
 
+// Both Mode State
+var string current_cycle_dir = na
+
+// Helper functions to reset flags
+reset_long_flags() =>
+    long_level_1_entered := false
+    long_level_2_entered := false
+    long_level_3_entered := false
+    long_level_4_entered := false
+
+reset_short_flags() =>
+    short_level_1_entered := false
+    short_level_2_entered := false
+    short_level_3_entered := false
+    short_level_4_entered := false
+
 // Логика Long
-if (in_date_range and trade_direction != "Short")
-    if (not long_trading_paused)
+allow_long = in_date_range and (trade_direction == "Long" or (trade_direction == "Both" and (na(current_cycle_dir) or current_cycle_dir == "Long")))
+
+if allow_long
+    // Entry Logic
+    if (not long_trading_paused) and can_trade_session
         if (low <= long_level_1 and not long_level_1_entered)
             qty = math.max(1, math.min(1000000, math.floor(strategy.equity * 0.25 / close)))
             strategy.entry("Buy Level 1", strategy.long, qty=qty)
             long_level_1_entered := true
+            if trade_direction == "Both" and na(current_cycle_dir)
+                current_cycle_dir := "Long"
         if (low <= long_level_2 and not long_level_2_entered)
             qty = math.max(1, math.min(1000000, math.floor(strategy.equity * 0.25 / close)))
             strategy.entry("Buy Level 2", strategy.long, qty=qty)
             long_level_2_entered := true
+            if trade_direction == "Both" and na(current_cycle_dir)
+                current_cycle_dir := "Long"
         if (low <= long_level_3 and not long_level_3_entered)
             qty = math.max(1, math.min(1000000, math.floor(strategy.equity * 0.25 / close)))
             strategy.entry("Buy Level 3", strategy.long, qty=qty)
             long_level_3_entered := true
+            if trade_direction == "Both" and na(current_cycle_dir)
+                current_cycle_dir := "Long"
         if (low <= long_level_4 and not long_level_4_entered)
             qty = math.max(1, math.min(1000000, math.floor(strategy.equity * 0.25 / close)))
             strategy.entry("Buy Level 4", strategy.long, qty=qty)
             long_level_4_entered := true
+            if trade_direction == "Both" and na(current_cycle_dir)
+                current_cycle_dir := "Long"
 
     // Закрытие позиций по новым уровням
     if (long_level_1_entered and high >= short_level_4)
@@ -147,30 +194,47 @@ if (in_date_range and trade_direction != "Short")
         if (long_level_4_entered)
             strategy.close("Buy Level 4")
             long_level_4_entered := false
+        
         long_trading_paused := true
+        
+        // Switch cycle if Both
+        if trade_direction == "Both"
+            current_cycle_dir := "Short"
+            short_trading_paused := false
 
     if (high >= short_level_1 and long_trading_paused)
         long_trading_paused := false
 
 // Логика Short
-if (in_date_range and trade_direction != "Long")
-    if (not short_trading_paused)
+allow_short = in_date_range and (trade_direction == "Short" or (trade_direction == "Both" and (na(current_cycle_dir) or current_cycle_dir == "Short")))
+
+if allow_short
+    // Entry Logic
+    if (not short_trading_paused) and can_trade_session
         if (high >= short_level_1 and not short_level_1_entered)
             qty = math.max(1, math.min(1000000, math.floor(strategy.equity * 0.25 / close)))
             strategy.entry("Sell Level 1", strategy.short, qty=qty)
             short_level_1_entered := true
+            if trade_direction == "Both" and na(current_cycle_dir)
+                current_cycle_dir := "Short"
         if (high >= short_level_2 and not short_level_2_entered)
             qty = math.max(1, math.min(1000000, math.floor(strategy.equity * 0.25 / close)))
             strategy.entry("Sell Level 2", strategy.short, qty=qty)
             short_level_2_entered := true
+            if trade_direction == "Both" and na(current_cycle_dir)
+                current_cycle_dir := "Short"
         if (high >= short_level_3 and not short_level_3_entered)
             qty = math.max(1, math.min(1000000, math.floor(strategy.equity * 0.25 / close)))
             strategy.entry("Sell Level 3", strategy.short, qty=qty)
             short_level_3_entered := true
+            if trade_direction == "Both" and na(current_cycle_dir)
+                current_cycle_dir := "Short"
         if (high >= short_level_4 and not short_level_4_entered)
             qty = math.max(1, math.min(1000000, math.floor(strategy.equity * 0.25 / close)))
             strategy.entry("Sell Level 4", strategy.short, qty=qty)
             short_level_4_entered := true
+            if trade_direction == "Both" and na(current_cycle_dir)
+                current_cycle_dir := "Short"
 
     // Закрытие позиций по новым уровням
     if (short_level_1_entered and low <= long_level_4)
@@ -199,10 +263,27 @@ if (in_date_range and trade_direction != "Long")
         if (short_level_4_entered)
             strategy.close("Sell Level 4")
             short_level_4_entered := false
+        
         short_trading_paused := true
+        
+        // Switch cycle if Both
+        if trade_direction == "Both"
+            current_cycle_dir := "Long"
+            long_trading_paused := false
 
     if (low <= long_level_1 and short_trading_paused)
         short_trading_paused := false
+
+// Force Close Logic
+if force_close_period and not in_date_range
+    strategy.close_all(comment="End Period")
+    reset_long_flags()
+    reset_short_flags()
+
+if force_close_session and not can_trade_session and strategy.opentrades > 0
+    strategy.close_all(comment="End Session")
+    reset_long_flags()
+    reset_short_flags()
 
 // Визуализация
 plot(vwap_value, title="VWAP", color=color.blue, linewidth=2)
@@ -217,7 +298,7 @@ plot(short_level_4, title="Уровень 4 Short", color=color.red, linewidth=1
 plot(long_stop_loss, title="Стоп-лосс Long", color=color.orange, linewidth=1, style=plot.style_circles)
 plot(short_stop_loss, title="Стоп-лосс Short", color=color.orange, linewidth=1, style=plot.style_circles)
 
-// Отладка: выводим значения только для последнего бара
+// Отладка
 var float debug_vwap = na
 var float debug_long_level_1 = na
 var float debug_long_level_2 = na
@@ -231,8 +312,3 @@ plot(not na(debug_vwap) ? debug_vwap : na, title="VWAP (Last)", color=color.blue
 plot(not na(debug_long_level_1) ? debug_long_level_1 : na, title="L1 (Last)", color=color.green, style=plot.style_cross, linewidth=2)
 plot(not na(debug_long_level_2) ? debug_long_level_2 : na, title="L2 (Last)", color=color.green, style=plot.style_cross, linewidth=2)
 plot(not na(debug_long_stop_loss) ? debug_long_stop_loss : na, title="SL Long (Last)", color=color.orange, style=plot.style_cross, linewidth=2)
-
-Возьми этот код за базовый, но внеси следующие изменения:
-1. Режим Both работает так-допустим в начале периода идут сделки селл и потом произошел первый стоплосс по селл сделкам, значит робот после стоплосса ищет уже сделки лонг пока не поймает стоплосс, после него ище сделки селл и так циклично
-2. В настройки вевести три чекбокса с тремя сессиями Азия, Европа, Америка. Это нужно для того что бы выбрать время работы робота когда он может открывать сделки, подчеркиваю что это нужно для открытия. Закрытие либо стоп либо тейк
-3. В настройки вывести 2 чекбокса - 1 принудительное закрытие всех открытых позиций по окончанию периода, 2 - принудит закрытие в конце выбранной торговой сессии Америка, Европа или азия
